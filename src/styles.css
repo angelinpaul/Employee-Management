@@ -1,0 +1,220 @@
+@import "tailwindcss" source(none);
+@source "../src";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --radius-2xl: calc(var(--radius) + 8px);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-info: var(--info);
+  --color-info-foreground: var(--info-foreground);
+  --color-purple: var(--purple);
+  --color-purple-foreground: var(--purple-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+}
+
+:root {
+  --radius: 1.25rem;
+  --background: #10163b;
+  --foreground: #1f2937;
+  --card: rgb(25 35 80 / 0.75);
+  --card-foreground: #1f2937;
+  --popover: #1b2455;
+  --popover-foreground: #1f2937;
+  --primary: #7457ff;
+  --primary-foreground: #ffffff;
+  --secondary: rgb(255 255 255 / 0.08);
+  --secondary-foreground: #1f2937;
+  --muted: rgb(255 255 255 / 0.07);
+  --muted-foreground: #64748b;
+  --accent: rgb(91 88 255 / 0.20);
+  --accent-foreground: #1f2937;
+  --destructive: #ff3f86;
+  --destructive-foreground: #ffffff;
+  --success: #18e39a;
+  --success-foreground: #041b16;
+  --warning: #ff9f43;
+  --warning-foreground: #251204;
+  --info: #20c8ff;
+  --info-foreground: #031822;
+  --purple: #b05cff;
+  --purple-foreground: #ffffff;
+  --border: rgb(255 255 255 / 0.12);
+  --input: rgb(255 255 255 / 0.12);
+  --ring: #8b5cf6;
+  --chart-1: #7457ff;
+  --chart-2: #20c8ff;
+  --chart-3: #18e39a;
+  --chart-4: #ff9f43;
+  --chart-5: #ff3f86;
+  --sidebar: #0b1033;
+  --sidebar-foreground: #eef1ff;
+  --sidebar-primary: #20c8ff;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: rgb(116 87 255 / 0.16);
+  --sidebar-accent-foreground: #ffffff;
+  --sidebar-border: rgb(255 255 255 / 0.12);
+  --sidebar-ring: #20c8ff;
+}
+
+.dark {
+  --background: #10163b;
+  --foreground: oklch(0.98 0 0);
+  --card: rgb(25 35 80 / 0.75);
+  --card-foreground: oklch(0.98 0 0);
+  --popover: #1b2455;
+  --popover-foreground: oklch(0.98 0 0);
+  --primary: oklch(0.65 0.20 255);
+  --primary-foreground: oklch(0.15 0.02 250);
+  --secondary: oklch(0.25 0.02 250);
+  --secondary-foreground: oklch(0.98 0 0);
+  --muted: oklch(0.25 0.02 250);
+  --muted-foreground: oklch(0.70 0.02 250);
+  --accent: oklch(0.25 0.04 255);
+  --accent-foreground: oklch(0.98 0 0);
+  --destructive: oklch(0.65 0.22 25);
+  --destructive-foreground: oklch(0.98 0 0);
+  --success: oklch(0.70 0.16 150);
+  --success-foreground: oklch(0.15 0 0);
+  --warning: oklch(0.75 0.17 60);
+  --warning-foreground: oklch(0.15 0 0);
+  --info: oklch(0.70 0.15 230);
+  --info-foreground: oklch(0.15 0 0);
+  --purple: oklch(0.65 0.20 295);
+  --purple-foreground: oklch(0.98 0 0);
+  --border: rgb(255 255 255 / 0.12);
+  --input: oklch(1 0 0 / 15%);
+  --ring: oklch(0.65 0.20 255);
+  --sidebar: #0b1033;
+  --sidebar-foreground: oklch(0.95 0 0);
+  --sidebar-primary: oklch(0.65 0.20 255);
+  --sidebar-primary-foreground: oklch(0.15 0 0);
+  --sidebar-accent: oklch(0.25 0.02 250);
+  --sidebar-accent-foreground: oklch(0.98 0 0);
+  --sidebar-border: rgb(255 255 255 / 0.12);
+  --sidebar-ring: oklch(0.65 0.20 255);
+}
+
+@layer base {
+  * { border-color: var(--color-border); }
+  body {
+    min-height: 100vh;
+    background:
+      radial-gradient(circle at 15% 15%, rgba(40,120,255,.45) 0%, transparent 28%),
+      radial-gradient(circle at 85% 10%, rgba(130,60,255,.40) 0%, transparent 30%),
+      radial-gradient(circle at 90% 80%, rgba(255,60,170,.28) 0%, transparent 25%),
+      radial-gradient(circle at 20% 90%, rgba(80,180,255,.20) 0%, transparent 30%),
+      linear-gradient(135deg, #10163b 0%, #1a1f55 35%, #271d63 65%, #2b1752 100%);
+    background-attachment: fixed;
+    color: var(--color-foreground);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .dashboard-main {
+    max-width: 1720px;
+    color: #f8f9ff;
+  }
+
+  .dashboard-main .text-foreground {
+    color: #f8f9ff;
+  }
+
+  .dashboard-main .text-muted-foreground {
+    color: #a9b2d0;
+  }
+
+  .dashboard-stat-card {
+    position: relative;
+    overflow: hidden;
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.12);
+    transition: border-color 300ms ease, box-shadow 300ms ease, transform 300ms ease;
+  }
+
+  .dashboard-stat-card:hover {
+    border-color: rgb(255 255 255 / 0.34);
+  }
+
+  [data-slot="card"], .dashboard-main > div > .rounded-xl { backdrop-filter: blur(18px); }
+  .dashboard-main { position: relative; }
+  .dashboard-main .bg-card { background-color: rgb(25 35 80 / 0.75); }
+  .dashboard-main .bg-white { background: linear-gradient(135deg, rgb(35 48 105 / 0.84), rgb(29 34 88 / 0.78)); }
+  .dashboard-main a.rounded-2xl { border-color: rgb(255 255 255 / 0.12); }
+  body::before { content: ""; position: fixed; inset: 0; pointer-events: none; opacity: .16; background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.22'/%3E%3C/svg%3E"); mix-blend-mode: soft-light; z-index: -1; }
+  .dashboard-main a.rounded-2xl:hover { border-color: rgb(32 200 255 / 0.5); box-shadow: 0 0 24px rgb(32 200 255 / 0.14); }
+  .recharts-cartesian-grid line { stroke: rgb(255 255 255 / 0.07); }
+  .recharts-text { fill: #a9b2d0; }
+  .app-shell :where(h1, h2, h3, h4, h5, h6, p, a, button, label, span, th, td, li, input, textarea, div) {
+    color: #fff !important;
+  }
+  .app-shell :where(input, textarea)::placeholder { color: rgb(255 255 255 / 0.72) !important; }
+  .app-shell select { color: #fff !important; }
+  .app-shell select option { background: #1b2455; color: #fff !important; }
+  .app-shell .help-center-badge { color: #000 !important; }
+  .app-shell .recharts-text { fill: #fff; }
+  .task-progress-dialog .task-progress-white-text {
+    color: #FFFFFF !important;
+  }
+  .task-progress-dialog :where(h1, h2, h3, h4, h5, h6, p, div, span, label) {
+    color: #FFFFFF !important;
+  }
+  .task-progress-dialog .task-progress-cancel {
+    color: #FFFFFF !important;
+  }
+  .admin-add-task-dialog :where(label, input, textarea, button, span) {
+    color: #FFFFFF !important;
+  }
+  .admin-add-task-dialog :where(input, textarea)::placeholder {
+    color: #FFFFFF !important;
+  }
+  .admin-add-task-select :where([role="option"], span) {
+    color: #FFFFFF !important;
+  }
+  .admin-task-due-dialog :where(h1, h2, h3, h4, h5, h6, p, div, span, label, input, button) {
+    color: #FFFFFF !important;
+  }
+  .admin-task-due-dialog input::placeholder {
+    color: #FFFFFF !important;
+  }
+  ::selection { background: rgb(116 87 255 / 0.55); color: white; }
+}
