@@ -2,6 +2,7 @@ export type Role = "admin" | "head" | "member";
 
 export interface User {
   id: string;
+  authUserId?: string;
   employeeId?: string;
   name: string;
   email: string;
@@ -69,6 +70,7 @@ export interface Task {
 export interface Approval {
   id: string;
   type: string;
+  requesterId?: string;
   requester: string;
   department: string;
   priority: "low" | "medium" | "high" | "critical";
@@ -89,6 +91,7 @@ export interface Approval {
 
 export interface Activity {
   id: string;
+  userId?: string;
   user: string;
   action: string;
   time: string;

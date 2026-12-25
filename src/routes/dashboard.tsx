@@ -26,8 +26,49 @@ function statusToTone(status: string) {
   return status === "on-track" ? "text-success" : "text-warning";
 }
 
+function WorkspaceLoadNotice({
+  error,
+  loading,
+  refreshing,
+  onRetry,
+}: {
+  error: string | null;
+  loading: boolean;
+  refreshing: boolean;
+  onRetry: () => void;
+}) {
+  return (
+    <div
+      role={error ? "alert" : loading ? "status" : undefined}
+      className={
+        error
+          ? "flex flex-col gap-3 rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-sm sm:flex-row sm:items-center sm:justify-between"
+          : "flex justify-end"
+      }
+    >
+      {loading && <p className="text-sm text-muted-foreground">Loading workspace records from Supabase...</p>}
+      {error && <p>Workspace data could not be fully loaded from Supabase: {error}</p>}
+      <Button variant="outline" size="sm" onClick={onRetry} disabled={loading || refreshing} className="shrink-0">
+        {loading ? "Loading..." : refreshing ? "Refreshing..." : error ? "Retry loading" : "Refresh data"}
+      </Button>
+    </div>
+  );
+}
+
 function Dashboard() {
-  const { role, tasks, approvals, visibleUsers, activities, currentUser, visibleProjects } = useApp();
+  const {
+    role,
+    tasks,
+    approvals,
+    visibleUsers,
+    activities,
+    currentUser,
+    visibleProjects,
+    workspaceError,
+    isWorkspaceLoading,
+    isRefreshingWorkspace,
+    refreshWorkspace,
+  } = useApp();
   const today = new Date();
   const [selectedDate, setSelectedDate] = useState<Date | undefined>(today);
   const activeTasks = tasks.filter((task) => task.status !== "completed" && task.status !== "approved");
@@ -46,7 +87,7 @@ function Dashboard() {
     };
   });
   const tasksByDept = departments.map((department) => ({ dept: department.replace(" Production", ""), tasks: tasks.filter((task) => task.department === department).length }));
-  const workloadData = tasksByDept.slice(0, 4).map((item) => ({ name: item.dept, value: item.tasks || 1 }));
+  const workloadData = tasksByDept.slice(0, 4).map((item) => ({ name: item.dept, value: item.tasks }));
   const statusData = [
     { name: "Backlog", value: tasks.filter((task) => task.status === "backlog").length },
     { name: "Active", value: tasks.filter((task) => task.status === "in-progress").length },
@@ -59,7 +100,19 @@ function Dashboard() {
     { month: "Review", planned: tasks.filter((task) => task.status === "in-review").length, completed: completedTasks.length },
     { month: "Done", planned: completedTasks.length, completed: completedTasks.length },
   ];
-  const upcomingDeadlines = activeTasks.slice(0, 4).map((task, index) => ({ id: task.id, title: task.title, days: index + 1, priority: task.priority }));
+  const todayAtMidnight = new Date();
+  todayAtMidnight.setHours(0, 0, 0, 0);
+  const upcomingDeadlines = activeTasks
+    .map((task) => {
+      const parsedDueDate = task.due && task.due !== "TBD" ? new Date(task.due) : null;
+      const dueDate = parsedDueDate && !Number.isNaN(parsedDueDate.getTime()) ? parsedDueDate : null;
+      const daysUntilDue = dueDate
+        ? Math.ceil((new Date(dueDate.getFullYear(), dueDate.getMonth(), dueDate.getDate()).getTime() - todayAtMidnight.getTime()) / 86_400_000)
+        : null;
+      return { id: task.id, title: task.title, due: task.due, daysUntilDue, priority: task.priority };
+    })
+    .sort((a, b) => (a.daysUntilDue ?? Number.POSITIVE_INFINITY) - (b.daysUntilDue ?? Number.POSITIVE_INFINITY))
+    .slice(0, 4);
   const priorityCounts = ["critical", "high", "medium", "low"].map((priority) => ({
     label: priority[0].toUpperCase() + priority.slice(1),
     value: tasks.filter((task) => task.priority === priority).length,
@@ -89,19 +142,20 @@ if (role === "member") {
       task.assignee === currentUser.name
   );
 
-  const myProjects = visibleProjects.filter((project) =>
+  const assignedProjects = visibleProjects.filter((project) =>
     myTasks.some(
       (task) =>
         task.projectId === project.id ||
         task.projectName === project.name
     )
   );
+  const myProjects = visibleProjects;
   const myCompletedTasks = myTasks.filter((task) => task.status === "completed" || task.status === "approved").length;
   const myBlockedTasks = myTasks.filter((task) => task.status === "blocked").length;
   const myReviewTasks = myTasks.filter((task) => task.status === "in-review").length;
   const memberStats = [
     { label: "My open tasks", value: myTasks.length - myCompletedTasks, icon: ListChecks, tone: "primary" as const, to: "/my-work" as const },
-    { label: "Projects assigned", value: myProjects.length, icon: FolderKanban, tone: "info" as const, to: "/projects" as const },
+    { label: "Projects assigned", value: assignedProjects.length, icon: FolderKanban, tone: "info" as const, to: "/projects" as const },
     { label: "Waiting for review", value: myReviewTasks, icon: CalendarDays, tone: "purple" as const, to: "/my-work" as const },
     { label: "Needs attention", value: myBlockedTasks, icon: CircleAlert, tone: "destructive" as const, to: "/my-work" as const },
     { label: "Completed", value: myCompletedTasks, icon: CheckCircle2, tone: "success" as const, to: "/my-work" as const },
@@ -119,6 +173,12 @@ if (role === "member") {
       badge="Team Member"
       subtitle={`${currentUser.department} daily work`}
     >
+      <WorkspaceLoadNotice
+        error={workspaceError}
+        loading={isWorkspaceLoading}
+        refreshing={isRefreshingWorkspace}
+        onRetry={() => void refreshWorkspace()}
+      />
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5 lg:gap-4">
         {memberStats.map((stat) => (
           <Link key={stat.label} to={stat.to} className="block transition-transform hover:-translate-y-0.5">
@@ -150,7 +210,7 @@ if (role === "member") {
           <div className="grid gap-5 p-5 md:grid-cols-[1fr_0.9fr]">
             <div><div className="mb-2 flex items-center justify-between"><h3 className="text-sm font-semibold text-white">My Calendar</h3><Badge className="rounded-full border-0 bg-violet-600/70 text-white">Today</Badge></div><Calendar mode="single" selected={selectedDate} onSelect={setSelectedDate} defaultMonth={today} className="mx-auto rounded-xl bg-transparent p-0 text-slate-200 [--cell-size:2rem]" /></div>
             <div className="mt-7 rounded-2xl border border-white/[0.12] bg-white/[0.055] p-4 shadow-[0_12px_35px_rgba(52,45,150,0.16)] backdrop-blur-xl">
-              <div className="mb-3 flex items-center justify-between"><h4 className="text-xs font-semibold text-white">Upcoming</h4><span className="text-[9px] text-slate-400">{myTasks.slice(0, 2).length} events today</span></div>
+              <div className="mb-3 flex items-center justify-between"><h4 className="text-xs font-semibold text-white">Upcoming</h4><span className="text-[9px] text-slate-400">{myTasks.slice(0, 2).length} tasks</span></div>
               <div className="space-y-2.5">{myTasks.slice(0, 2).map((task, index) => <Link key={task.id} to="/my-work" className={`block rounded-xl border-l-2 ${index ? "border-pink-500" : "border-cyan-400"} bg-white/[0.04] p-3 transition hover:bg-white/[0.08]`}><div className="truncate text-[11px] font-semibold text-white">{task.title}</div><div className="mt-1 flex justify-between text-[9px] text-slate-400"><span>{task.projectName || "Workspace"}</span><span>{task.due}</span></div></Link>)}</div>
               <Button variant="link" size="sm" className="mt-4 h-auto p-0 text-[10px] text-violet-300" asChild><Link to="/my-work">View all events <ArrowRight className="size-3" /></Link></Button>
             </div>
@@ -159,13 +219,14 @@ if (role === "member") {
       </Card>
 
       <section>
-        <div className="mb-3 flex items-center justify-between"><h2 className="font-semibold text-white">My Projects</h2><Button variant="link" size="sm" className="h-auto p-0 text-xs text-violet-300" asChild><Link to="/projects">View all projects <ArrowRight className="size-4" /></Link></Button></div>
+        <div className="mb-3 flex items-center justify-between"><h2 className="font-semibold text-white">Projects</h2><Button variant="link" size="sm" className="h-auto p-0 text-xs text-violet-300" asChild><Link to="/projects">View all projects <ArrowRight className="size-4" /></Link></Button></div>
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-          {myProjects.map((project, index) => (
+          {!myProjects.length && <p className="text-sm text-slate-400">No projects are currently visible.</p>}
+          {myProjects.map((project) => (
             <Link key={project.id} to="/projects/$id" params={{ id: project.id }} className="group rounded-[20px] border border-white/[0.12] bg-[linear-gradient(135deg,rgba(35,48,105,0.82),rgba(29,34,88,0.76))] p-4 shadow-[0_14px_38px_rgba(5,8,35,0.22),0_0_24px_rgba(67,118,255,0.10)] backdrop-blur-xl transition-all duration-300 hover:-translate-y-1 hover:border-violet-300/60 hover:shadow-[0_0_34px_rgba(109,70,255,0.28)]">
-              <div className="flex items-start justify-between gap-3"><div><h3 className="text-sm font-semibold text-white">{project.name}</h3><p className="mt-1 text-[11px] text-slate-400">{project.department}</p></div><Badge className={`border-0 ${index % 2 ? "bg-blue-500/20 text-blue-300" : "bg-emerald-500/20 text-emerald-300"}`}>{index % 2 ? "In Progress" : "On Track"}</Badge></div>
+              <div className="flex items-start justify-between gap-3"><div><h3 className="text-sm font-semibold text-white">{project.name}</h3><p className="mt-1 text-[11px] text-slate-400">{project.department}</p></div><Badge className={`border-0 ${project.status === "on-track" || project.status === "completed" ? "text-success" : "text-warning"}`}>{project.status.replace(/-/g, " ")}</Badge></div>
               <div className="mt-4 flex items-center gap-3"><Progress value={project.progress} className="h-1.5 flex-1 bg-white/10" /><span className="text-[10px] font-semibold text-cyan-300">{project.progress}%</span></div>
-              <div className="mt-4 flex items-center justify-between border-t border-white/[0.06] pt-3"><div className="flex items-center gap-1.5 text-[10px] text-slate-400"><CalendarDays className="size-3.5" /> Project timeline</div><div className="flex -space-x-2"><Avatar className="size-6 border-2 border-[#11183e]"><AvatarFallback className="bg-gradient-to-br from-cyan-500 to-blue-600 text-[8px] text-white">{currentUser.initials}</AvatarFallback></Avatar><Avatar className="size-6 border-2 border-[#11183e]"><AvatarFallback className="bg-gradient-to-br from-pink-500 to-violet-600 text-[8px] text-white">+2</AvatarFallback></Avatar></div></div>
+              <div className="mt-4 flex items-center justify-between border-t border-white/[0.06] pt-3"><div className="flex items-center gap-1.5 text-[10px] text-slate-400"><CalendarDays className="size-3.5" /> Due {project.due}</div><span className="text-[10px] text-slate-400">{project.teamSize} team members</span></div>
             </Link>
           ))}
         </div>
@@ -191,6 +252,7 @@ if (role === "member") {
                 </tr>
               </thead>
               <tbody>
+                {!myTasks.length && <tr><td colSpan={6} className="p-6 text-center text-muted-foreground">No tasks are assigned to your account.</td></tr>}
                 {myTasks.slice(0, 5).map((task) => {
                   const progress = task.completionPercent ?? (task.status === "completed" || task.status === "approved" ? 100 : task.status === "in-progress" ? 50 : 0);
                   const priorityClass = task.priority === "critical" || task.priority === "high" ? "bg-destructive/10 text-destructive" : task.priority === "medium" ? "bg-warning/15 text-warning" : "bg-success/10 text-success";
@@ -233,6 +295,12 @@ if (role === "member") {
 
   return (
     <AppLayout title={role === "admin" ? "Admin Dashboard" : "Department Dashboard"} badge="Overview" subtitle={role === "admin" ? "All heads, members, and tasks" : `${currentUser.department} tasks and team`}>
+      <WorkspaceLoadNotice
+        error={workspaceError}
+        loading={isWorkspaceLoading}
+        refreshing={isRefreshingWorkspace}
+        onRetry={() => void refreshWorkspace()}
+      />
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-6 lg:gap-4">
         {stats.map((stat) => (
           <Link key={stat.label} to={stat.to} className="block transition-transform hover:-translate-y-0.5">
@@ -301,9 +369,10 @@ if (role === "member") {
           <Badge variant="outline">{visibleProjects.length} projects</Badge>
         </div>
         <div className="grid md:grid-cols-2 xl:grid-cols-3 gap-3">
+          {!visibleProjects.length && <p className="text-sm text-muted-foreground">No projects are currently visible.</p>}
           {visibleProjects.slice(0, 6).map((project) => {
             const projectTasks = tasks.filter((task) => task.projectId === project.id || task.projectName === project.name);
-            const done = projectTasks.filter((task) => task.status === "completed").length;
+            const done = projectTasks.filter((task) => task.status === "completed" || task.status === "approved").length;
             const pending = projectTasks.length - done;
             const progress = projectTasks.length ? Math.round((done / projectTasks.length) * 100) : project.progress;
             return (
@@ -426,6 +495,7 @@ if (role === "member") {
         <Card className="p-5">
           <h3 className="font-semibold mb-3">Recent Activities</h3>
           <div className="space-y-3">
+            {!activities.length && <p className="text-sm text-muted-foreground">No activity records are available.</p>}
             {activities.slice(0, 6).map((activity) => (
               <div key={activity.id} className="flex items-start gap-3">
                 <Avatar className="size-8 shrink-0"><AvatarFallback className="text-xs bg-muted">{activity.user.split(" ").map((part) => part[0]).slice(0, 2).join("")}</AvatarFallback></Avatar>
@@ -441,11 +511,20 @@ if (role === "member") {
         <Card className="p-5">
           <h3 className="font-semibold mb-3">Upcoming Deadlines</h3>
           <div className="space-y-3">
+            {!upcomingDeadlines.length && <p className="text-sm text-muted-foreground">No upcoming task deadlines.</p>}
             {upcomingDeadlines.map((deadline) => (
               <div key={deadline.id} className="flex items-start justify-between gap-3 p-3 rounded-lg border">
                 <div className="min-w-0">
                   <div className="text-sm font-medium truncate">{deadline.title}</div>
-                  <div className="text-xs text-muted-foreground">Due in {deadline.days} days</div>
+                  <div className="text-xs text-muted-foreground">
+                    {deadline.daysUntilDue === null
+                      ? `Due ${deadline.due}`
+                      : deadline.daysUntilDue < 0
+                        ? `Overdue by ${Math.abs(deadline.daysUntilDue)} days`
+                        : deadline.daysUntilDue === 0
+                          ? "Due today"
+                          : `Due in ${deadline.daysUntilDue} days`}
+                  </div>
                 </div>
                 <Badge variant="outline" className={deadline.priority === "high" || deadline.priority === "critical" ? "bg-destructive/10 text-destructive border-destructive/20" : deadline.priority === "medium" ? "bg-warning/15 text-warning border-warning/20" : "bg-muted"}>{deadline.priority}</Badge>
               </div>

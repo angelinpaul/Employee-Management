@@ -51,9 +51,9 @@ function SettingsPage() {
         </TabsContent>
         <TabsContent value="security" className="mt-4">
           <Card className="p-6 max-w-2xl">
-            <h3 className="font-semibold mb-2">Demo authentication</h3>
+            <h3 className="font-semibold mb-2">Supabase authentication</h3>
             <p className="text-sm text-muted-foreground">
-              This portfolio uses fixed demo accounts. Password changes are not available in demo mode.
+              Your account password is managed securely by Supabase Auth. Contact your administrator if you need help accessing your organization account.
             </p>
           </Card>
         </TabsContent>

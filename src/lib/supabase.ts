@@ -1,21 +1,40 @@
 import { createClient } from "@supabase/supabase-js";
 import type { Activity, Approval, Department, Notification, Project, Task, User } from "@/data/mockData";
 
-const supabaseUrl = import.meta.env.VITE_SUPABASE_URL as string | undefined;
-const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
+const supabaseUrl = import.meta.env.VITE_SUPABASE_URL?.trim() ?? "";
+const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY?.trim() ?? "";
+const isValidSupabaseUrl = (() => {
+  try {
+    const url = new URL(supabaseUrl);
+    return url.protocol === "https:" || url.hostname === "localhost" || url.hostname === "127.0.0.1";
+  } catch {
+    return false;
+  }
+})();
+function isValidPublicKey(key: string) {
+  if (/^sb_publishable_[A-Za-z0-9_-]+$/.test(key)) return true;
+  const parts = key.split(".");
+  if (parts.length !== 3) return false;
+  try {
+    const encodedPayload = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const payload = JSON.parse(atob(encodedPayload.padEnd(Math.ceil(encodedPayload.length / 4) * 4, "="))) as { role?: string };
+    return payload.role === "anon";
+  } catch {
+    return false;
+  }
+}
 const hasPlaceholderConfig =
-  !supabaseUrl ||
-  !supabaseAnonKey ||
-  supabaseUrl.includes("your-project-ref") ||
-  supabaseAnonKey.includes("your-supabase") ||
-  supabaseAnonKey.includes("your-anon");
+  !isValidSupabaseUrl ||
+  !isValidPublicKey(supabaseAnonKey) ||
+  /your[_-]|placeholder|example/i.test(supabaseUrl) ||
+  /your[_-]|placeholder|example/i.test(supabaseAnonKey);
 
 export const supabase = !hasPlaceholderConfig
   ? createClient(supabaseUrl, supabaseAnonKey, {
       auth: {
-        autoRefreshToken: false,
-        detectSessionInUrl: false,
-        persistSession: false,
+        autoRefreshToken: true,
+        detectSessionInUrl: true,
+        persistSession: true,
       },
     })
   : null;
@@ -24,7 +43,7 @@ export const supabaseConfigError = hasPlaceholderConfig
   ? "Supabase is not configured. Replace VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in .env with your real Supabase project values, then restart the dev server."
   : "";
 
-type WorkspaceData = {
+export type WorkspaceData = {
   users: User[];
   departments: Department[];
   projects: Project[];
@@ -32,6 +51,12 @@ type WorkspaceData = {
   approvals: Approval[];
   activities: Activity[];
   notifications: Notification[];
+};
+
+export type WorkspaceLoadResult = {
+  data: WorkspaceData;
+  errors: string[];
+  currentUser: User;
 };
 
 type SaveResult = { ok: true } | { ok: false; error: string };
@@ -166,6 +191,7 @@ function clean<T extends Record<string, unknown>>(record: T) {
 function userRow(user: User) {
   return clean({
     id: user.id,
+    auth_user_id: user.authUserId,
     employee_id: user.employeeId,
     name: user.name,
     email: user.email,
@@ -181,6 +207,7 @@ function userRow(user: User) {
 function userFromRow(row: any): User {
   return {
     id: row.id,
+    authUserId: row.auth_user_id ?? undefined,
     employeeId: row.employee_id ?? undefined,
     name: row.name,
     email: row.email,
@@ -319,6 +346,7 @@ function approvalRow(approval: Approval) {
   return clean({
     id: approval.id,
     type: approval.type,
+    requester_id: approval.requesterId,
     requester: approval.requester,
     department: approval.department,
     priority: approval.priority,
@@ -343,6 +371,7 @@ function approvalFromRow(row: any): Approval {
   return {
     id: row.id,
     type: row.type,
+    requesterId: row.requester_id ?? undefined,
     requester: row.requester,
     department: row.department,
     priority: row.priority,
@@ -365,6 +394,7 @@ function approvalFromRow(row: any): Approval {
 function activityRow(activity: Activity) {
   return clean({
     id: activity.id,
+    user_id: activity.userId,
     user_name: activity.user,
     action: activity.action,
     time: activity.time,
@@ -382,6 +412,7 @@ function activityRow(activity: Activity) {
 function activityFromRow(row: any): Activity {
   return {
     id: row.id,
+    userId: row.user_id ?? undefined,
     user: row.user_name,
     action: row.action,
     time: row.time,
@@ -434,28 +465,60 @@ async function upsert(table: string, row: Record<string, unknown>): Promise<Save
   return { ok: true };
 }
 
+async function insert(table: string, row: Record<string, unknown>): Promise<SaveResult> {
+  if (!supabase) return { ok: false, error: supabaseConfigError };
+  const { error } = await supabase.from(table).insert(row);
+  if (error) {
+    console.error(`Supabase ${table} insert failed`, error);
+    return { ok: false, error: error.message };
+  }
+  return { ok: true };
+}
+
+async function update(table: string, row: Record<string, unknown>): Promise<SaveResult> {
+  if (!supabase) return { ok: false, error: supabaseConfigError };
+  const { id, ...values } = row;
+  const { data, error } = await supabase.from(table).update(values).eq("id", id).select("id").maybeSingle();
+  if (error) {
+    console.error(`Supabase ${table} update failed`, error);
+    return { ok: false, error: error.message };
+  }
+  if (!data) return { ok: false, error: "Record not found or you do not have permission to update it." };
+  return { ok: true };
+}
+
 async function deleteFrom(table: string, id: string): Promise<SaveResult> {
   if (!supabase) return { ok: false, error: supabaseConfigError };
-  const { error } = await supabase.from(table).delete().eq("id", id);
+  const { data, error } = await supabase.from(table).delete().eq("id", id).select("id").maybeSingle();
   if (error) {
     console.error(`Supabase ${table} delete failed`, error);
     return { ok: false, error: error.message };
   }
+  if (!data) return { ok: false, error: "Record not found or you do not have permission to delete it." };
   return { ok: true };
 }
 
 async function insertMessage(message: MessageRecord): Promise<SaveResult> {
-  if (!supabase) return { ok: false, error: supabaseConfigError };
-  const { error } = await supabase.from("pm_messages").insert(messageRow(message));
-  if (error) {
-    console.error("Supabase pm_messages insert failed", error);
-    return { ok: false, error: error.message };
-  }
-  return { ok: true };
+  return insert("pm_messages", messageRow(message));
 }
 
-export async function loadWorkspaceFromSupabase(): Promise<WorkspaceData | null> {
-  if (!supabase) return null;
+export async function loadWorkspaceFromSupabase(authUserId: string): Promise<WorkspaceLoadResult> {
+  if (!supabase) throw new Error(supabaseConfigError);
+  const { data: profile, error: profileError } = await supabase
+    .from("pm_users")
+    .select("*")
+    .eq("auth_user_id", authUserId)
+    .maybeSingle();
+  if (profileError) {
+    console.error("Supabase authenticated profile load failed", profileError);
+    throw new Error(`Could not load your employee profile: ${profileError.message}`);
+  }
+  if (!profile) {
+    throw new Error(
+      "Your Supabase account is not linked to an employee record. Ask an administrator to link your Auth user to the matching pm_users.auth_user_id.",
+    );
+  }
+
   const [usersRes, departmentsRes, projectsRes, tasksRes, approvalsRes, activitiesRes, notificationsRes] = await Promise.all([
     supabase.from("pm_users").select("*").order("created_at", { ascending: true }),
     supabase.from("pm_departments").select("*").order("created_at", { ascending: true }),
@@ -466,20 +529,33 @@ export async function loadWorkspaceFromSupabase(): Promise<WorkspaceData | null>
     supabase.from("pm_notifications").select("*").order("created_at", { ascending: false }),
   ]);
 
-  const error = usersRes.error ?? departmentsRes.error ?? projectsRes.error ?? tasksRes.error ?? approvalsRes.error ?? activitiesRes.error ?? notificationsRes.error;
-  if (error) {
-    console.error("Supabase workspace load failed", error);
-    return null;
-  }
+  const queryResults = [
+    ["pm_users", usersRes],
+    ["pm_departments", departmentsRes],
+    ["pm_projects", projectsRes],
+    ["pm_tasks", tasksRes],
+    ["pm_approvals", approvalsRes],
+    ["pm_activities", activitiesRes],
+    ["pm_notifications", notificationsRes],
+  ] as const;
+  const errors = queryResults.flatMap(([table, result]) => {
+    if (!result.error) return [];
+    console.error(`Supabase ${table} load failed`, result.error);
+    return [`${table}: ${result.error.message}`];
+  });
 
   return {
-    users: (usersRes.data ?? []).map(userFromRow),
-    departments: (departmentsRes.data ?? []).map(departmentFromRow),
-    projects: (projectsRes.data ?? []).map(projectFromRow),
-    tasks: (tasksRes.data ?? []).map(taskFromRow),
-    approvals: (approvalsRes.data ?? []).map(approvalFromRow),
-    activities: (activitiesRes.data ?? []).map(activityFromRow),
-    notifications: (notificationsRes.data ?? []).map(notificationFromRow),
+    currentUser: userFromRow(profile),
+    data: {
+      users: (usersRes.data ?? []).map(userFromRow),
+      departments: (departmentsRes.data ?? []).map(departmentFromRow),
+      projects: (projectsRes.data ?? []).map(projectFromRow),
+      tasks: (tasksRes.data ?? []).map(taskFromRow),
+      approvals: (approvalsRes.data ?? []).map(approvalFromRow),
+      activities: (activitiesRes.data ?? []).map(activityFromRow),
+      notifications: (notificationsRes.data ?? []).map(notificationFromRow),
+    },
+    errors,
   };
 }
 
@@ -495,12 +571,15 @@ export async function bootstrapSupabaseWorkspace(users: User[], departments: Dep
 export const db = {
   saveUser: (user: User) => upsert("pm_users", userRow(user)),
   saveProject: (project: Project) => upsert("pm_projects", projectRow(project)),
-  saveTask: (task: Task) => upsert("pm_tasks", taskRow(task)),
+  createTask: (task: Task) => insert("pm_tasks", taskRow(task)),
+  saveTask: (task: Task) => update("pm_tasks", taskRow(task)),
+  deleteProject: (id: string) => deleteFrom("pm_projects", id),
   deleteTask: (id: string) => deleteFrom("pm_tasks", id),
-  saveApproval: (approval: Approval) => upsert("pm_approvals", approvalRow(approval)),
-  saveActivity: (activity: Activity) => upsert("pm_activities", activityRow(activity)),
-  saveNotification: (notification: Notification) => upsert("pm_notifications", notificationRow(notification)),
-  saveNotificationRead: (notification: Notification) => upsert("pm_notifications", notificationRow(notification)),
+  createApproval: (approval: Approval) => insert("pm_approvals", approvalRow(approval)),
+  saveApproval: (approval: Approval) => update("pm_approvals", approvalRow(approval)),
+  saveActivity: (activity: Activity) => insert("pm_activities", activityRow(activity)),
+  saveNotification: (notification: Notification) => insert("pm_notifications", notificationRow(notification)),
+  saveNotificationRead: (notification: Notification) => update("pm_notifications", notificationRow(notification)),
   saveMessage: insertMessage,
   saveHelpRequest,
 };

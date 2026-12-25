@@ -6,8 +6,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { useApp } from "@/lib/app-store";
-import { db, isSupabaseConfigured, loadMessagesFromSupabase, type MessageRecord } from "@/lib/supabase";
-import { useEffect, useMemo, useState } from "react";
+import { db, isSupabaseConfigured, loadMessagesFromSupabase, supabase, type MessageRecord } from "@/lib/supabase";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Send } from "lucide-react";
 import {
   Select,
@@ -41,18 +41,31 @@ function MessagesPage() {
   const [isSending, setIsSending] = useState(false);
   const [persistenceError, setPersistenceError] = useState("");
 
-  useEffect(() => {
-    let active = true;
-    async function loadMessages() {
-      const result = await loadMessagesFromSupabase();
-      if (!active) return;
-      setMessages(result.data);
-      setPersistenceError(result.error ?? "");
-      setIsLoading(false);
-    }
-    void loadMessages();
-    return () => { active = false; };
+  const refreshMessages = useCallback(async () => {
+    const result = await loadMessagesFromSupabase();
+    setMessages(result.data);
+    setPersistenceError(result.error ?? "");
+    setIsLoading(false);
   }, []);
+
+  useEffect(() => {
+    void refreshMessages();
+    if (!supabase) return;
+    const channel = supabase
+      .channel("team-messages")
+      .on("postgres_changes", { event: "*", schema: "public", table: "pm_messages" }, () => {
+        void refreshMessages();
+      })
+      .subscribe((status, error) => {
+        if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+          console.error("Supabase message realtime subscription failed", error);
+          setPersistenceError("Live message updates are unavailable. Reload the page to get the latest messages.");
+        }
+      });
+    return () => {
+      if (supabase) void supabase.removeChannel(channel);
+    };
+  }, [refreshMessages]);
 
   const filteredMessages = useMemo(() => {
   return messages

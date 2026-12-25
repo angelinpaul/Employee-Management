@@ -16,10 +16,9 @@ create table if not exists public.pm_users (
 );
 
 alter table public.pm_users add column if not exists employee_id text unique;
-alter table public.pm_users add column if not exists auth_user_id uuid unique references auth.users(id) on delete cascade;
+alter table public.pm_users add column if not exists auth_user_id uuid references auth.users(id) on delete set null;
 alter table public.pm_users drop column if exists password_hash;
 create index if not exists pm_users_employee_id_idx on public.pm_users(employee_id);
-create index if not exists pm_users_auth_user_idx on public.pm_users(auth_user_id);
 
 create table if not exists public.pm_departments (
   id text primary key,
@@ -87,6 +86,7 @@ create table if not exists public.pm_tasks (
 create table if not exists public.pm_approvals (
   id text primary key,
   type text not null,
+  requester_id text references public.pm_users(id) on delete set null,
   requester text not null,
   department text not null,
   priority text not null default 'medium',
@@ -110,6 +110,7 @@ create table if not exists public.pm_approvals (
 
 create table if not exists public.pm_activities (
   id text primary key,
+  user_id text references public.pm_users(id) on delete set null,
   user_name text not null,
   action text not null,
   time text not null,
@@ -259,65 +260,7 @@ alter table public.help_requests enable row level security;
 alter table public.pm_leave_requests enable row level security;
 alter table public.pm_general_requests enable row level security;
 
--- Remove legacy unrestricted policies from earlier schema versions.
-/* Legacy unrestricted policies intentionally disabled:
-drop policy if exists "public pm users read" on public.pm_users;
-drop policy if exists "public pm users write" on public.pm_users;
-drop policy if exists "public pm departments read" on public.pm_departments;
-drop policy if exists "public pm departments write" on public.pm_departments;
-drop policy if exists "public pm projects read" on public.pm_projects;
-drop policy if exists "public pm projects write" on public.pm_projects;
-drop policy if exists "public pm tasks read" on public.pm_tasks;
-drop policy if exists "public pm tasks write" on public.pm_tasks;
-drop policy if exists "public pm approvals read" on public.pm_approvals;
-drop policy if exists "public pm approvals write" on public.pm_approvals;
-drop policy if exists "public pm activities read" on public.pm_activities;
-drop policy if exists "public pm activities write" on public.pm_activities;
-drop policy if exists "public pm notifications read" on public.pm_notifications;
-drop policy if exists "public pm notifications write" on public.pm_notifications;
-drop policy if exists "public pm comments read" on public.pm_comments;
-drop policy if exists "public pm comments write" on public.pm_comments;
-drop policy if exists "public pm messages read" on public.pm_messages;
-drop policy if exists "public pm messages write" on public.pm_messages;
-drop policy if exists "public help requests read" on public.help_requests;
-drop policy if exists "public help requests write" on public.help_requests;
-drop policy if exists "public pm leave read" on public.pm_leave_requests;
-drop policy if exists "public pm leave write" on public.pm_leave_requests;
-drop policy if exists "public pm requests read" on public.pm_general_requests;
-drop policy if exists "public pm requests write" on public.pm_general_requests;
-*/
-
-create policy "public pm users read" on public.pm_users for select using (true);
-create policy "public pm users write" on public.pm_users for all using (true) with check (true);
-create policy "public pm departments read" on public.pm_departments for select using (true);
-create policy "public pm departments write" on public.pm_departments for all using (true) with check (true);
-create policy "public pm projects read" on public.pm_projects for select using (true);
-create policy "public pm projects write" on public.pm_projects for all using (true) with check (true);
-create policy "public pm tasks read" on public.pm_tasks for select using (true);
-create policy "public pm tasks write" on public.pm_tasks for all using (true) with check (true);
-create policy "public pm approvals read" on public.pm_approvals for select using (true);
-create policy "public pm approvals write" on public.pm_approvals for all using (true) with check (true);
-create policy "public pm activities read" on public.pm_activities for select using (true);
-create policy "public pm activities write" on public.pm_activities for all using (true) with check (true);
-create policy "public pm notifications read" on public.pm_notifications for select using (true);
-create policy "public pm notifications write" on public.pm_notifications for all using (true) with check (true);
-create policy "public pm comments read" on public.pm_comments for select using (true);
-create policy "public pm comments write" on public.pm_comments for all using (true) with check (true);
-create policy "public pm messages read" on public.pm_messages for select using (true);
-create policy "public pm messages write" on public.pm_messages for insert with check (
-  sender_role in ('admin', 'head', 'member') and char_length(trim(message)) > 0
-);
-create policy "public help requests read" on public.help_requests for select using (true);
-create policy "public help requests write" on public.help_requests for all using (true) with check (
-  priority in ('Low', 'Medium', 'High', 'Urgent') and
-  status in ('Pending', 'In Progress', 'Resolved', 'Rejected')
-);
-create policy "public pm leave read" on public.pm_leave_requests for select using (true);
-create policy "public pm leave write" on public.pm_leave_requests for all using (true) with check (true);
-create policy "public pm requests read" on public.pm_general_requests for select using (true);
-create policy "public pm requests write" on public.pm_general_requests for all using (true) with check (true);
-
--- Secure the tables for authenticated users. No unrestricted public policies.
+-- Legacy policies below are discarded at the end; auth_rls_migration.sql installs the active policies and signup trigger.
 create or replace function public.current_app_role()
 returns text language sql stable security definer set search_path = public as $$
   select role from public.pm_users where auth_user_id = auth.uid() limit 1
@@ -533,3 +476,23 @@ drop policy if exists "public pm leave read" on public.pm_leave_requests;
 drop policy if exists "public pm leave write" on public.pm_leave_requests;
 drop policy if exists "public pm requests read" on public.pm_general_requests;
 drop policy if exists "public pm requests write" on public.pm_general_requests;
+
+drop policy if exists "anonymous pm projects read" on public.pm_projects;
+
+do $$
+declare
+  existing_policy record;
+begin
+  for existing_policy in
+    select policyname, tablename
+    from pg_policies
+    where schemaname = 'public'
+      and tablename = any (array[
+        'pm_users', 'pm_departments', 'pm_projects', 'pm_tasks',
+        'pm_approvals', 'pm_activities', 'pm_notifications', 'pm_comments',
+        'pm_messages', 'help_requests', 'pm_leave_requests', 'pm_general_requests'
+      ])
+  loop
+    execute format('drop policy %I on public.%I', existing_policy.policyname, existing_policy.tablename);
+  end loop;
+end $$;
