@@ -3,6 +3,8 @@ import {
   useMemo,
   useEffect,
   useState,
+  useCallback,
+  useRef,
   type ComponentType,
   type Dispatch,
   type SetStateAction,
@@ -61,7 +63,41 @@ type HelpRequest = HelpRequestRecord;
 type RequestStateProps = {
   requests: HelpRequest[];
   setRequests: Dispatch<SetStateAction<HelpRequest[]>>;
+  isLoading: boolean;
+  loadError: string;
+  onRetry: () => void;
 };
+
+function RequestLoadNotice({
+  isLoading,
+  loadError,
+  onRetry,
+}: Pick<RequestStateProps, "isLoading" | "loadError" | "onRetry">) {
+  if (!isLoading && !loadError) return null;
+
+  return (
+    <div
+      role={loadError ? "alert" : "status"}
+      className={`flex items-center justify-between gap-3 rounded-md border px-4 py-3 text-sm ${
+        loadError
+          ? "border-destructive/30 bg-destructive/5 text-destructive"
+          : "text-muted-foreground"
+      }`}
+    >
+      <span>
+        {loadError
+          ? `Help Center requests could not be loaded: ${loadError}`
+          : "Loading Help Center requests..."}
+      </span>
+      {loadError && (
+        <Button type="button" variant="outline" size="sm" onClick={onRetry}>
+          Retry
+        </Button>
+      )}
+    </div>
+  );
+}
+
 const categories = [
   {
     name: "Technical Issue",
@@ -129,36 +165,63 @@ const supportTeams = [
   "Department Head",
 ];
 
-const initialHelpRequests: HelpRequestRecord[] = [];
 function HelpCenterPage() {
   const { role } = useApp();
 
   const [requests, setRequests] =
     useState<HelpRequest[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const isMounted = useRef(false);
+
+  const refreshRequests = useCallback(async () => {
+    if (!isMounted.current) return;
+    setIsLoading(true);
+    setLoadError("");
+    try {
+      const result = await loadHelpRequestsFromSupabase();
+      if (!isMounted.current) return;
+      if (result.error) {
+        setLoadError(result.error);
+        return;
+      }
+      setRequests(result.data);
+    } catch (error) {
+      if (!isMounted.current) return;
+      console.error("Help Center request load failed", error);
+      setLoadError(
+        error instanceof Error
+          ? error.message
+          : "An unexpected error occurred.",
+      );
+    } finally {
+      if (isMounted.current) setIsLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
-    let active = true;
-    async function refreshRequests() {
-      const result = await loadHelpRequestsFromSupabase();
-      if (!active) return;
-      if (result.error) { toast.error(`Help Center data could not be loaded: ${result.error}`); return; }
-      setRequests(result.data);
-    }
+    isMounted.current = true;
     void refreshRequests();
     const client = supabase;
-    if (!client) return () => { active = false; };
+    if (!client) return () => { isMounted.current = false; };
     const channel = client
       .channel("help-center-requests")
       .on("postgres_changes", { event: "*", schema: "public", table: "help_requests" }, () => { void refreshRequests(); })
       .subscribe();
-    return () => { active = false; void client.removeChannel(channel); };
-  }, []);
+    return () => {
+      isMounted.current = false;
+      void client.removeChannel(channel);
+    };
+  }, [refreshRequests]);
 
   if (role === "admin") {
     return (
       <AdminHelpCenter
         requests={requests}
         setRequests={setRequests}
+        isLoading={isLoading}
+        loadError={loadError}
+        onRetry={() => void refreshRequests()}
       />
     );
   }
@@ -167,12 +230,18 @@ function HelpCenterPage() {
     <EmployeeHelpCenter
       requests={requests}
       setRequests={setRequests}
+      isLoading={isLoading}
+      loadError={loadError}
+      onRetry={() => void refreshRequests()}
     />
   );
 }
 function AdminHelpCenter({
   requests,
   setRequests,
+  isLoading,
+  loadError,
+  onRetry,
 }: RequestStateProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] =
@@ -272,6 +341,12 @@ function AdminHelpCenter({
       subtitle="Review, assign, track, and resolve employee support requests"
     >
       <div className="space-y-5">
+        <RequestLoadNotice
+          isLoading={isLoading}
+          loadError={loadError}
+          onRetry={onRetry}
+        />
+
         {/* Summary cards */}
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <AdminSummaryCard
@@ -513,7 +588,7 @@ function AdminHelpCenter({
                   </tr>
                 ))}
 
-                {filteredRequests.length === 0 && (
+                {filteredRequests.length === 0 && !isLoading && !loadError && (
                   <tr>
                     <td
                       colSpan={8}
@@ -596,6 +671,9 @@ function AdminHelpCenter({
 function EmployeeHelpCenter({
   requests,
   setRequests,
+  isLoading,
+  loadError,
+  onRetry,
 }: RequestStateProps) {
   const { currentUser, role } = useApp();
 
@@ -701,6 +779,12 @@ function EmployeeHelpCenter({
             Contacts
           </TabsTrigger>
         </TabsList>
+
+        <RequestLoadNotice
+          isLoading={isLoading}
+          loadError={loadError}
+          onRetry={onRetry}
+        />
 
         {/* Raise request */}
         <TabsContent
@@ -1016,7 +1100,7 @@ function EmployeeHelpCenter({
                     </tr>
                   ))}
 
-                  {visibleRequests.length === 0 && (
+                  {visibleRequests.length === 0 && !isLoading && !loadError && (
                     <tr>
                       <td
                         colSpan={

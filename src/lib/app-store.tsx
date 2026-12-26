@@ -163,6 +163,16 @@ function scopeProjects(projects: Project[], user: User) {
 type Registration = { name: string; email: string; password: string };
 type RegistrationResult = { error?: string; message?: string };
 
+function friendlyAuthError(message: string) {
+  if (/invalid login credentials/i.test(message)) return "Incorrect email or password. Please try again.";
+  if (/email not confirmed/i.test(message)) return "Please confirm your email first. Check your inbox and spam folder.";
+  if (/already registered/i.test(message)) return "This email already has an account. Please sign in.";
+  if (/rate limit|too many/i.test(message)) return "Too many attempts. Please wait a few minutes and try again.";
+  if (/failed to fetch|network/i.test(message)) return "Could not reach the server. Check your internet connection and Supabase URL.";
+  if (/database error saving new user/i.test(message)) return "The account could not be saved. Ask an administrator to check the database setup.";
+  return message;
+}
+
 function LoginScreen({
   onLogin,
   onRegister,
@@ -185,6 +195,7 @@ function LoginScreen({
   const [notice, setNotice] = useState("");
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  const [confirmPassword, setConfirmPassword] = useState("");
 
   async function submitSignIn() {
     setError("");
@@ -196,10 +207,10 @@ function LoginScreen({
     setLoading(true);
     try {
       const result = await onLogin(signIn.email, signIn.password);
-      if (result) setError(result);
+      if (result) setError(friendlyAuthError(result));
     } catch (error) {
       console.error("Sign-in failed", error);
-      setError(error instanceof Error ? error.message : "Sign-in failed. Please try again.");
+      setError(error instanceof Error ? friendlyAuthError(error.message) : "Sign-in failed. Please try again.");
     } finally {
       setLoading(false);
     }
@@ -216,14 +227,23 @@ function LoginScreen({
       setError("Password must contain at least 6 characters.");
       return;
     }
+    if (registration.password !== confirmPassword) {
+      setError("Passwords do not match.");
+      return;
+    }
     setLoading(true);
     try {
       const result = await onRegister(registration);
-      if (result.error) setError(result.error);
-      if (result.message) setNotice(result.message);
+      if (result.error) setError(friendlyAuthError(result.error));
+      if (result.message) {
+        setNotice(result.message);
+        setSignIn({ email: registration.email, password: "" });
+        setConfirmPassword("");
+        setIsRegistering(false);
+      }
     } catch (error) {
       console.error("Supabase registration failed", error);
-      setError(error instanceof Error ? error.message : "Account registration failed. Please try again.");
+      setError(error instanceof Error ? friendlyAuthError(error.message) : "Account registration failed. Please try again.");
     } finally {
       setLoading(false);
     }
@@ -249,7 +269,15 @@ function LoginScreen({
             <p className="text-sm text-slate-500">{isRegistering ? "Create an employee account." : "Sign in with your organization account."}</p>
           </div>
         </div>
-        <div className="space-y-4">
+        <form
+          className="space-y-4 text-slate-800"
+          noValidate
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (loading) return;
+            void (isRegistering ? submitRegistration() : submitSignIn());
+          }}
+        >
           {isRegistering && (
             <>
               <div>
@@ -279,8 +307,8 @@ function LoginScreen({
                 onChange={(event) => isRegistering
                   ? setRegistration({ ...registration, password: event.target.value })
                   : setSignIn({ ...signIn, password: event.target.value })}
-                placeholder="Enter password"
-                autoComplete="current-password"
+                placeholder={isRegistering ? "At least 6 characters" : "Enter password"}
+                autoComplete={isRegistering ? "new-password" : "current-password"}
                 className="pr-10"
               />
               <button type="button" onClick={() => setShowPassword(!showPassword)} className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-500" aria-label={showPassword ? "Hide password" : "Show password"}>
@@ -288,10 +316,16 @@ function LoginScreen({
               </button>
             </div>
           </div>
+          {isRegistering && (
+            <div>
+              <Label htmlFor="confirm-password" className="text-sm font-medium text-slate-700">Confirm password</Label>
+              <Input id="confirm-password" type={showPassword ? "text" : "password"} value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} autoComplete="new-password" placeholder="Type the password again" />
+            </div>
+          )}
           {authError && <div role="alert" className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{authError}</div>}
           {notice && <div role="status" className="rounded-md bg-primary/10 px-3 py-2 text-sm text-primary">{notice}</div>}
           {error && <div className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</div>}
-          <Button className="w-full" onClick={() => void (isRegistering ? submitRegistration() : submitSignIn())} disabled={loading || !isSupabaseConfigured}>
+          <Button type="submit" className="w-full" disabled={loading || !isSupabaseConfigured}>
             <LogIn className="size-4" /> {loading ? "Please wait..." : isRegistering ? "Create Account" : "Sign In"}
           </Button>
           {!isSupabaseConfigured && <p role="alert" className="text-sm text-destructive">{supabaseConfigError}</p>}
@@ -302,16 +336,17 @@ function LoginScreen({
               setIsRegistering(!isRegistering);
               setError("");
               setNotice("");
+              setConfirmPassword("");
             }}
           >
             {isRegistering ? "Already registered? Sign in" : "Need an account? Register"}
           </button>
           {onLogout && (
-            <Button className="w-full" variant="outline" onClick={onLogout}>
+            <Button type="button" className="w-full" variant="outline" onClick={onLogout}>
               Sign out of this unlinked account
             </Button>
           )}
-        </div>
+        </form>
       </Card>
     </div>
   );
@@ -377,7 +412,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setSession(nextSession);
     });
 
-    void supabase.auth.getSession().then(({ data, error }) => {
+    // TEMPORARY, local development only: sign in automatically so the login screen is skipped.
+    // To turn it off, delete VITE_DEV_EMAIL and VITE_DEV_PASSWORD from .env.local and restart.
+    const devEmail = import.meta.env.DEV ? import.meta.env.VITE_DEV_EMAIL : undefined;
+    const devPassword = import.meta.env.DEV ? import.meta.env.VITE_DEV_PASSWORD : undefined;
+    const client = supabase;
+    const loadSession = async () => {
+      const current = await client.auth.getSession();
+      if (current.data.session || !devEmail || !devPassword) return current;
+      const signedIn = await client.auth.signInWithPassword({ email: devEmail, password: devPassword });
+      if (signedIn.error && active) window.alert(`Automatic sign-in failed: ${signedIn.error.message}`);
+      return signedIn;
+    };
+
+    void loadSession().then(({ data, error }) => {
       if (!active) return;
       if (error) {
         console.error("Supabase session restore failed", error);
@@ -566,6 +614,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (error) {
       console.error("Supabase registration failed", error);
       return { error: error.message };
+    }
+    if (data.user && data.user.identities?.length === 0) {
+      return { error: "User already registered" };
     }
     if (data.session) {
       await navigate({ to: "/dashboard" });

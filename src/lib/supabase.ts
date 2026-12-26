@@ -98,7 +98,7 @@ function helpRequestRow(request: HelpRequestRecord | NewHelpRequestRecord) {
     status: request.status,
     submitted_by: request.submittedBy,
     department: request.department,
-    assigned_to: request.assignedTo,
+    assigned_to: request.assignedTo ?? null,
     submitted_by_id: request.submittedById,
     created_at: "createdAt" in request ? request.createdAt : undefined,
     updated_at: "updatedAt" in request ? request.updatedAt : undefined,
